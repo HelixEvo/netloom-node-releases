@@ -2,6 +2,14 @@
 
 This repository distributes the NetLoom compute agent for Ubuntu Server 24.04 and 26.04 amd64. The customer host initiates outbound HTTPS connections to the NetLoom dashboard. Use a dedicated host with systemd, Ubuntu Universe enabled, and /dev/kvm for QEMU guests.
 
+## Optional company storage for labs and Canvas
+
+Under **My nodes → Add Canvas storage** or **Canvas → Storage**, register a storage connector and follow its wizard. Select the connector when creating a lab or diagram, or use the dashboard’s move action for an existing item. The wizard downloads `install-canvas-role.sh` from a published node release and gives you a separate connector token. Paste that token at the hidden terminal prompt. The role installer requires sudo, systemd, curl, Python 3 and a Debian-based Linux host with apt. The default data directory is `/var/lib/netloom-canvas-storage`. Mount a dedicated empty disk there before enrollment if required.
+
+An existing packaged compute node can enable storage without a service restart once it is running a compatible release (v0.9.47-1 or later). Use **My nodes → Update node** first if the wizard asks you to upgrade. On a separate amd64 or arm64 host, the same wizard installs the lightweight `netloom-node-storage` package and starts `netloom-node.service`. Each host runs one node service.
+
+To pause company storage, run `sudo bash ./install-canvas-role.sh --disable` on the host. Rerun the wizard command for the same connector to resume. Pausing keeps stored labs and diagrams, the disk identity and compute configuration. Back up the storage volume and `/etc/netloom/canvas-storage.env` (or its `.disabled` copy) securely. Stored labs use readable JSON under `labs/<lab-uuid>/`. The lab definition is `lab.json` and related records use `<collection>/<record-uuid>.json`. `committed.data` holds the last finalized contents. Each Canvas diagram has JSON and an editable draw.io file under `documents/`. These files can be read offline with standard tools, independently of the dashboard and its application key. Images and VM disks stay on their compute hosts. The packaged `CANVAS-STORAGE-FORMAT.md` covers interrupted writes, version fields and offline recovery.
+
 ## Install
 
 On dashboard 0.9.14 or later, sign in with your licensed account and choose **My nodes → Add my node**. Enter a name for this Ubuntu host. Copy the configuration shown once and keep it on your own machine for the installer. An administrator can also register an outbound node and assign it to your account. On dashboard 0.9.13, an administrator must perform registration.
