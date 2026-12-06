@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 # The release builder pins the attached installer to its node package tag.
 release_selector=latest
-minimum_version=0.9.50-1
+minimum_version=0.9.51-1
 
 die() { printf 'NetLoom Canvas: %s\n' "$*" >&2; exit 1; }
 usage() { printf 'Usage: sudo bash install-canvas-role.sh HTTPS_DASHBOARD_ORIGIN CONNECTOR_UUID\n       sudo bash install-canvas-role.sh --disable\n'; }
@@ -54,7 +54,7 @@ PY
     )
     read -r tag digest size <<< "$metadata"
     [[ $release_selector == latest || $release_selector == "tags/$tag" ]] || die 'Unexpected node release tag.'
-    dpkg --compare-versions "${tag#v}" ge "$minimum_version" || die "This storage layout requires node package $minimum_version or later."
+    dpkg --compare-versions "${tag#v}" ge "$minimum_version" || die "These company storage routes require node package $minimum_version or later."
     local deb="$work/$file"
     curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 240 --max-filesize "$size" \
         "https://github.com/$repo/releases/download/$tag/$file" -o "$deb"
@@ -120,11 +120,11 @@ else
 fi
 check_node_capability() {
     local pid
-    /usr/bin/netloom-node --supports-company-storage-layout >/dev/null 2>&1 ||
-        die "Update the node to a storage-capable package ($minimum_version or later), then rerun setup."
+    /usr/bin/netloom-node --supports-company-storage-routes >/dev/null 2>&1 ||
+        die "Update the node to a package supporting the company storage routes ($minimum_version or later), then rerun setup."
     if systemctl is-active --quiet netloom-node.service; then
         pid=$(systemctl show netloom-node.service --property=MainPID --value)
-        [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" --supports-company-storage-layout >/dev/null 2>&1 ||
+        [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" --supports-company-storage-routes >/dev/null 2>&1 ||
             die 'The running node still needs its scheduled package restart. Complete its normal upgrade and rerun setup.'
     fi
 }
@@ -160,7 +160,7 @@ printf '\n' >/dev/tty
 [[ $enrollment_token =~ ^[0-9a-f]{64}$ ]] || die 'Expected the 64-character token shown by Canvas.'
 status=$(printf 'Authorization: Bearer %s\n' "$enrollment_token" |
     curl -q -sS --proto '=https' --connect-timeout 15 --max-time 30 -X POST \
-        --header @- -o /dev/null -w '%{http_code}' "$origin/api/canvas-storage-install/$connector/verify") ||
+        --header @- -o /dev/null -w '%{http_code}' "$origin/api/storage-install/$connector/verify") ||
     die 'Could not contact the dashboard to verify the token.'
 [[ $status == 204 ]] || die "The dashboard could not verify the connector (HTTP $status)."
 
