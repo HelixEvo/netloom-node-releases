@@ -6,6 +6,7 @@ set -euo pipefail
 umask 077
 # The release builder pins the attached installer to its node package tag.
 release_selector=latest
+minimum_version=0.9.50-1
 
 die() { printf 'NetLoom Canvas: %s\n' "$*" >&2; exit 1; }
 usage() { printf 'Usage: sudo bash install-canvas-role.sh HTTPS_DASHBOARD_ORIGIN CONNECTOR_UUID\n       sudo bash install-canvas-role.sh --disable\n'; }
@@ -80,7 +81,7 @@ fi
 [[ $EUID == 0 && -d /run/systemd/system ]] || die 'Run on the Linux node with sudo and systemd.'
 exec 9>/run/netloom-node-bootstrap.lock
 flock -n 9 || die 'Another node installer is running.'
-settings=/etc/netloom/canvas-storage.env
+settings=/etc/netloom/storage.env
 paused=$settings.disabled
 if [[ -e /etc/netloom || -L /etc/netloom ]]; then
     [[ -d /etc/netloom && ! -L /etc/netloom && $(stat -c %u /etc/netloom) == 0 ]] &&
@@ -119,11 +120,11 @@ else
 fi
 check_node_capability() {
     local pid
-    /usr/bin/netloom-node "$capability" >/dev/null 2>&1 ||
+    /usr/bin/netloom-node --supports-company-storage-layout >/dev/null 2>&1 ||
         die "Update the node to a storage-capable package ($minimum_version or later), then rerun setup."
     if systemctl is-active --quiet netloom-node.service; then
         pid=$(systemctl show netloom-node.service --property=MainPID --value)
-        [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" "$capability" >/dev/null 2>&1 ||
+        [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" --supports-company-storage-layout >/dev/null 2>&1 ||
             die 'The running node still needs its scheduled package restart. Complete its normal upgrade and rerun setup.'
     fi
 }
@@ -132,7 +133,6 @@ arch=$(dpkg --print-architecture)
 [[ $arch == amd64 || $arch == arm64 ]] || die 'Supported Linux architectures are amd64 and arm64.'
 account=netloom-canvas-storage
 data=/var/lib/netloom-storage
-legacy_data=/var/lib/netloom-canvas-storage
 source_config=
 for f in "$settings" "$paused"; do
     if [[ -e $f ]]; then
@@ -143,21 +143,7 @@ for f in "$settings" "$paused"; do
         source_config=$f
     fi
 done
-if [[ -n $source_config ]]; then
-    configured=$(read_setting NETLOOM_CANVAS_STORAGE_DIR "$source_config")
-    # Previously issued enrollments without DIR always used the legacy root.
-    data=${configured:-$legacy_data}
-elif [[ -e $legacy_data || -L $legacy_data ]] || findmnt --fstab --mountpoint "$legacy_data" >/dev/null; then
-    [[ -d $legacy_data && ! -L $legacy_data ]] || die "Check the legacy storage path at $legacy_data before enrolling."
-    legacy_entry=$(find "$legacy_data" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit)
-    [[ -z $legacy_entry ]] || die "Existing data at $legacy_data has no matching registration. Restore its environment file before enrolling."
-    if mountpoint -q -- "$legacy_data" || findmnt --fstab --mountpoint "$legacy_data" >/dev/null; then
-        [[ ! -e $data && ! -L $data ]] && ! findmnt --fstab --mountpoint "$data" >/dev/null ||
-            die "Both storage locations are present. Choose the intended mount before enrolling."
-        data=$legacy_data
-    fi
-fi
-[[ $data == /* && $data != / && ! -L $data && ( ! -e $data || -d $data ) ]] || die 'Expected a dedicated absolute storage directory.'
+[[ ! -L $data && ( ! -e $data || -d $data ) ]] || die "Expected a directory at $data."
 [[ -z $source_config || -d $data ]] || die "Restore the registered storage volume at $data before enrolling."
 if findmnt --fstab --mountpoint "$data" >/dev/null && ! mountpoint -q -- "$data"; then
     die "Mount the configured storage volume at $data before enrolling."
@@ -165,12 +151,6 @@ fi
 if [[ -z $source_config && -d $data ]]; then
     first_entry=$(find "$data" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit)
     [[ -z $first_entry ]] || die "Existing data at $data has no matching registration. Restore its environment file before enrolling."
-fi
-capability=--supports-canvas-storage
-minimum_version=0.9.47-1
-if [[ ! -d $data/documents || -e $data/canvas || -L $data/canvas ]]; then
-    capability=--supports-company-storage-layout
-    minimum_version=0.9.50-1
 fi
 if [[ $variant == compute || $variant == storage ]]; then check_node_capability; fi
 unset enrollment_token
@@ -211,11 +191,11 @@ fi
 [[ -d /etc/netloom ]] || install -d -m 0755 /etc/netloom
 env_tmp=$(mktemp /etc/netloom/.canvas-enroll.XXXXXXXX)
 if [[ -n $source_config ]]; then
-    awk '!/^[[:space:]]*NETLOOM_CANVAS_STORAGE_(TOKEN|DIR)[[:space:]]*=/{ print }' "$source_config" > "$env_tmp"
+    awk '!/^[[:space:]]*NETLOOM_CANVAS_STORAGE_TOKEN[[:space:]]*=/{ print }' "$source_config" > "$env_tmp"
 else
     printf 'NETLOOM_CANVAS_STORAGE_DASHBOARD=%s\nNETLOOM_CANVAS_STORAGE_ID=%s\n' "$origin" "$connector" > "$env_tmp"
 fi
-printf 'NETLOOM_CANVAS_STORAGE_DIR=%s\nNETLOOM_CANVAS_STORAGE_TOKEN=%s\n' "$data" "$enrollment_token" >> "$env_tmp"
+printf 'NETLOOM_CANVAS_STORAGE_TOKEN=%s\n' "$enrollment_token" >> "$env_tmp"
 unset enrollment_token
 mv -T -- "$env_tmp" "$settings"
 env_tmp=
