@@ -131,8 +131,7 @@ check_node_capability() {
 arch=$(dpkg --print-architecture)
 [[ $arch == amd64 || $arch == arm64 ]] || die 'Supported Linux architectures are amd64 and arm64.'
 account=netloom-canvas-storage
-default_data=/var/lib/netloom-storage
-data=$default_data
+data=/var/lib/netloom-storage
 legacy_data=/var/lib/netloom-canvas-storage
 source_config=
 for f in "$settings" "$paused"; do
@@ -169,7 +168,7 @@ if [[ -z $source_config && -d $data ]]; then
 fi
 capability=--supports-canvas-storage
 minimum_version=0.9.47-1
-if [[ -z $source_config || -e $data/canvas || -L $data/canvas || ( $data == "$default_data" && ! -d $data/documents ) ]]; then
+if [[ ! -d $data/documents || -e $data/canvas || -L $data/canvas ]]; then
     capability=--supports-company-storage-layout
     minimum_version=0.9.50-1
 fi
