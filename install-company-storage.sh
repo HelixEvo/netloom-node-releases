@@ -9,7 +9,7 @@ release_selector=latest
 minimum_version=0.9.51-1
 
 die() { printf 'NetLoom company storage: %s\n' "$*" >&2; exit 1; }
-usage() { printf 'Usage: sudo bash install-canvas-role.sh HTTPS_DASHBOARD_ORIGIN CONNECTOR_UUID\n       sudo bash install-canvas-role.sh --disable\n'; }
+usage() { printf 'Usage: sudo bash install-company-storage.sh HTTPS_DASHBOARD_ORIGIN CONNECTOR_UUID\n       sudo bash install-company-storage.sh --disable\n'; }
 
 pkg_status() {
     dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true
