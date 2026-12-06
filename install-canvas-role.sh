@@ -6,9 +6,9 @@ set -euo pipefail
 umask 077
 # The release builder pins the attached installer to its node package tag.
 release_selector=latest
-minimum_version=0.9.50-1
+minimum_version=0.9.51-1
 
-die() { printf 'NetLoom Canvas: %s\n' "$*" >&2; exit 1; }
+die() { printf 'NetLoom company storage: %s\n' "$*" >&2; exit 1; }
 usage() { printf 'Usage: sudo bash install-canvas-role.sh HTTPS_DASHBOARD_ORIGIN CONNECTOR_UUID\n       sudo bash install-canvas-role.sh --disable\n'; }
 
 pkg_status() {
@@ -54,7 +54,7 @@ PY
     )
     read -r tag digest size <<< "$metadata"
     [[ $release_selector == latest || $release_selector == "tags/$tag" ]] || die 'Unexpected node release tag.'
-    dpkg --compare-versions "${tag#v}" ge "$minimum_version" || die "This storage layout requires node package $minimum_version or later."
+    dpkg --compare-versions "${tag#v}" ge "$minimum_version" || die "These company storage routes require node package $minimum_version or later."
     local deb="$work/$file"
     curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 240 --max-filesize "$size" \
         "https://github.com/$repo/releases/download/$tag/$file" -o "$deb"
@@ -93,7 +93,7 @@ for f in "$settings" "$paused"; do
 done
 if [[ -e /etc/systemd/system/netloom-canvas-storage.service || -L /etc/systemd/system/netloom-canvas-storage.service || -e /usr/lib/systemd/system/netloom-canvas-storage.service ]] ||
    systemctl is-active --quiet netloom-canvas-storage.service; then
-    die 'An independent Canvas storage service is installed. Preserve its registration and data; this installer will not replace it.'
+    die 'The independent netloom-canvas-storage.service is installed. Preserve its registration and data before enabling company storage in the node service.'
 fi
 if [[ $operation == disable ]]; then
     if [[ -e $settings ]]; then
@@ -109,7 +109,7 @@ storage_status=$(pkg_status netloom-node-storage)
 if [[ $compute_status == installed ]]; then variant=compute
 elif [[ $storage_status == installed ]]; then variant=storage
 elif [[ $compute_status =~ ^(half-installed|unpacked|half-configured|triggers-awaited|triggers-pending)$ ]]; then
-    die 'Finish the existing compute package installation through its normal update path, then rerun Canvas setup.'
+    die 'Finish the existing compute package installation through its normal update path, then rerun company storage setup.'
 elif [[ $storage_status =~ ^(half-installed|unpacked|half-configured|triggers-awaited|triggers-pending)$ ]]; then
     variant=repair
 else
@@ -120,11 +120,11 @@ else
 fi
 check_node_capability() {
     local pid
-    /usr/bin/netloom-node --supports-company-storage-layout >/dev/null 2>&1 ||
-        die "Update the node to a storage-capable package ($minimum_version or later), then rerun setup."
+    /usr/bin/netloom-node --supports-company-storage-routes >/dev/null 2>&1 ||
+        die "Update the node to a package supporting the company storage routes ($minimum_version or later), then rerun setup."
     if systemctl is-active --quiet netloom-node.service; then
         pid=$(systemctl show netloom-node.service --property=MainPID --value)
-        [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" --supports-company-storage-layout >/dev/null 2>&1 ||
+        [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" --supports-company-storage-routes >/dev/null 2>&1 ||
             die 'The running node still needs its scheduled package restart. Complete its normal upgrade and rerun setup.'
     fi
 }
@@ -139,7 +139,7 @@ for f in "$settings" "$paused"; do
         [[ -z $source_config ]] || die 'Both active and paused enrollments exist. Resolve them before enrolling.'
         [[ $(read_setting NETLOOM_CANVAS_STORAGE_ID "$f") == "$connector" &&
            $(read_setting NETLOOM_CANVAS_STORAGE_DASHBOARD "$f") == "$origin" ]] ||
-            die 'This machine belongs to a different Canvas registration. Its files and configuration have been left alone.'
+            die 'This machine belongs to a different company storage registration. Use the wizard for that registration.'
         source_config=$f
     fi
 done
@@ -154,13 +154,13 @@ if [[ -z $source_config && -d $data ]]; then
 fi
 if [[ $variant == compute || $variant == storage ]]; then check_node_capability; fi
 unset enrollment_token
-printf 'Enter the connector token from Canvas (input hidden): ' >/dev/tty
+printf 'Enter the connector token from Company storage (input hidden): ' >/dev/tty
 IFS= read -rs enrollment_token </dev/tty || die 'A terminal is required.'
 printf '\n' >/dev/tty
-[[ $enrollment_token =~ ^[0-9a-f]{64}$ ]] || die 'Expected the 64-character token shown by Canvas.'
+[[ $enrollment_token =~ ^[0-9a-f]{64}$ ]] || die 'Expected the 64-character token shown in Company storage.'
 status=$(printf 'Authorization: Bearer %s\n' "$enrollment_token" |
     curl -q -sS --proto '=https' --connect-timeout 15 --max-time 30 -X POST \
-        --header @- -o /dev/null -w '%{http_code}' "$origin/api/canvas-storage-install/$connector/verify") ||
+        --header @- -o /dev/null -w '%{http_code}' "$origin/api/storage-install/$connector/verify") ||
     die 'Could not contact the dashboard to verify the token.'
 [[ $status == 204 ]] || die "The dashboard could not verify the connector (HTTP $status)."
 
@@ -175,8 +175,8 @@ if [[ $variant == new || $variant == repair ]]; then
     check_node_capability
 fi
 getent passwd "$account" >/dev/null || useradd --system --user-group --home-dir "$data" --no-create-home --shell /usr/sbin/nologin "$account"
-case "$(getent passwd "$account" | cut -d: -f7)" in */nologin|*/false) ;; *) die 'Canvas storage requires a dedicated service account.' ;; esac
-[[ $(id -u "$account") != 0 && $(id -g "$account") != 0 && $(id -gn "$account") == "$account" ]] || die 'Canvas storage needs its own unprivileged account and group.'
+case "$(getent passwd "$account" | cut -d: -f7)" in */nologin|*/false) ;; *) die 'Company storage requires a dedicated service account.' ;; esac
+[[ $(id -u "$account") != 0 && $(id -g "$account") != 0 && $(id -gn "$account") == "$account" ]] || die 'Company storage needs its own unprivileged account and group.'
 if [[ -d $data ]]; then
     if [[ -n $source_config ]]; then
         [[ $(stat -c %u "$data") == "$(id -u "$account")" && $(stat -c %a "$data") == 700 ]] ||
@@ -205,5 +205,5 @@ if [[ $variant == compute ]]; then
 else
     systemctl enable --now netloom-node.service
 fi
-printf 'Check the connector status in My nodes or NetLoom Canvas.\n'
+printf 'Check the connector status in Company storage on the NetLoom dashboard.\n'
 printf 'Company storage directory: %s\n' "$data"
