@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 # The release builder pins the attached installer to its node package tag.
 release_selector=latest
-minimum_version=0.9.51-1
+minimum_version=0.9.54-1
 
 die() { printf 'NetLoom company storage: %s\n' "$*" >&2; exit 1; }
 usage() { printf 'Usage: sudo bash install-node-storage.sh HTTPS_DASHBOARD_ORIGIN CONNECTOR_UUID\n       sudo bash install-node-storage.sh --disable\n'; }
@@ -48,13 +48,16 @@ try:
             or asset['browser_download_url'] != f'https://github.com/{repo}/releases/download/{tag}/{name}'):
         raise ValueError
 except (KeyError, TypeError, ValueError):
-    sys.exit('The latest published node release has no verified storage-only package for this machine.')
+    sys.exit('The selected release has no verified storage-only package for this machine.')
 print(tag,asset['digest'][7:],asset['size'])
 PY
     )
     read -r tag digest size <<< "$metadata"
     [[ $release_selector == latest || $release_selector == "tags/$tag" ]] || die 'Unexpected node release tag.'
-    dpkg --compare-versions "${tag#v}" ge "$minimum_version" || die "These company storage routes require node package $minimum_version or later."
+    dpkg --compare-versions "${tag#v}" ge "$minimum_version" || die "Publish NetLoom Node $minimum_version or later before installing a new storage package."
+    if [[ $variant == repair ]] && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' netloom-node-storage)" gt "${tag#v}"; then
+        die 'The interrupted storage package is newer than this release. Use its matching installer.'
+    fi
     local deb="$work/$file"
     curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 240 --max-filesize "$size" \
         "https://github.com/$repo/releases/download/$tag/$file" -o "$deb"
@@ -121,7 +124,7 @@ fi
 check_node_capability() {
     local pid
     /usr/bin/netloom-node --supports-company-storage-routes >/dev/null 2>&1 ||
-        die "Update the node to a package supporting the company storage routes ($minimum_version or later), then rerun setup."
+        die 'Update the node to a package supporting the company storage routes, then rerun setup.'
     if systemctl is-active --quiet netloom-node.service; then
         pid=$(systemctl show netloom-node.service --property=MainPID --value)
         [[ $pid =~ ^[1-9][0-9]*$ ]] && "/proc/$pid/exe" --supports-company-storage-routes >/dev/null 2>&1 ||
@@ -152,7 +155,14 @@ if [[ -z $source_config && -d $data ]]; then
     first_entry=$(find "$data" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit)
     [[ -z $first_entry ]] || die "Existing data at $data has no matching registration. Restore its environment file before enrolling."
 fi
-if [[ $variant == compute || $variant == storage ]]; then check_node_capability; fi
+if [[ $variant == compute || $variant == storage ]]; then
+    check_node_capability
+    package=netloom-node
+    if [[ $variant == storage ]]; then package=netloom-node-storage; fi
+    if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$package")" lt "$minimum_version"; then
+        printf 'Storage enrollment keeps the existing package. Schedule an update of %s to %s or later for the new draw.io layers.\n' "$package" "$minimum_version"
+    fi
+fi
 unset enrollment_token
 printf 'Enter the connector token from Company storage (input hidden): ' >/dev/tty
 IFS= read -rs enrollment_token </dev/tty || die 'A terminal is required.'
